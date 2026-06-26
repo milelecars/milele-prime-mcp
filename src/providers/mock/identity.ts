@@ -1,5 +1,5 @@
 import type {
-  IdentityProvider, AccountOwnership, AccountStatus,
+  IdentityProvider, AccountOwnership, AccountStatus, ClientIdentity,
 } from "../interfaces/identity.js";
 
 // Two clients, distinct logins. This is the fixture the cross-account
@@ -11,6 +11,16 @@ const OWNERSHIP: Record<string, AccountOwnership> = {
   client_C: { clientId: "client_C", logins: [50003] },
 };
 
+// Mock portal passwords. Stands in for Brokeret's "authenticate the client"
+// call — the real adapter will verify against Brokeret instead. These are
+// fixtures only and never leave the server (the password is never minted into,
+// returned with, or audited alongside a token).
+const CREDENTIALS: Record<string, string> = {
+  client_A: "portal-pw-A",
+  client_B: "portal-pw-B",
+  client_C: "portal-pw-C",
+};
+
 const STATUS: Record<number, AccountStatus> = {
   50001: { login: 50001, kyc: "approved", state: "live", baseCurrency: "USD" },
   50002: { login: 50002, kyc: "approved", state: "live", baseCurrency: "USD" },
@@ -18,6 +28,14 @@ const STATUS: Record<number, AccountStatus> = {
 };
 
 export class MockIdentityProvider implements IdentityProvider {
+  async validateClientCredentials(clientId: string, password: string): Promise<ClientIdentity | null> {
+    const expected = CREDENTIALS[clientId];
+    // Constant-ish comparison is unnecessary for the mock; the real adapter
+    // delegates to Brokeret. A missing client or wrong password both fail.
+    if (expected === undefined || expected !== password) return null;
+    return { clientId };
+  }
+
   async getOwnership(clientId: string): Promise<AccountOwnership | null> {
     return OWNERSHIP[clientId] ?? null;
   }

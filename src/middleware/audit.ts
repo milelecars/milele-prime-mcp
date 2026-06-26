@@ -35,6 +35,36 @@ export function audit(entry: Omit<AuditEntry, "ts">): void {
     .catch((err) => console.error(JSON.stringify({ audit_error: String(err) })));
 }
 
+// Returns the audit trail for ONE client+login pair, oldest-first. This is the
+// only read path behind GET /connect/activity: a caller is resolved from their
+// token to exactly one {clientId, login}, and may see those rows and no others.
+// Filtering on BOTH columns means a token can never surface another client's
+// activity even if a login number were somehow shared.
+export async function auditForClient(clientId: string, login: number, n = 200): Promise<AuditEntry[]> {
+  if (!pool) {
+    return buffer.filter((e) => e.clientId === clientId && e.login === login).slice(-n);
+  }
+  const { rows } = await pool.query(
+    `SELECT ts, client_id, login, tool, args, status, detail
+     FROM audit_log
+     WHERE client_id = $1 AND login = $2
+     ORDER BY ts DESC
+     LIMIT $3`,
+    [clientId, login, n],
+  );
+  return rows
+    .map((r): AuditEntry => ({
+      ts: new Date(r.ts).toISOString(),
+      clientId: r.client_id,
+      login: r.login === null ? null : Number(r.login),
+      tool: r.tool,
+      args: r.args,
+      status: r.status,
+      detail: r.detail ?? undefined,
+    }))
+    .reverse();
+}
+
 export async function auditTail(n = 50): Promise<AuditEntry[]> {
   if (!pool) return buffer.slice(-n);
   const { rows } = await pool.query(
