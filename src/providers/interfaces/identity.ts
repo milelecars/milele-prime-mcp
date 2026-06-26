@@ -20,7 +20,20 @@ export interface AccountStatus {
   baseCurrency: string;
 }
 
+// The identity confirmed by a successful credential check. Intentionally NOT
+// the login — credentials authenticate the CRM *client*; the login(s) they may
+// touch are resolved separately via getOwnership, never from caller input.
+export interface ClientIdentity {
+  clientId: string;
+}
+
 export interface IdentityProvider {
+  // Authenticate a CRM client by their portal credentials. Brokeret only
+  // *validates* the client here — tokens are still minted in THIS server.
+  // Returns the confirmed client identity, or null if the credentials are bad.
+  // (Brokeret: authenticate the client.)
+  validateClientCredentials(clientId: string, password: string): Promise<ClientIdentity | null>;
+
   // Map a CRM client -> their MT5 login(s). (Brokeret item 3)
   getOwnership(clientId: string): Promise<AccountOwnership | null>;
 

@@ -47,7 +47,7 @@ tokens are rejected, suspended accounts are blocked.
 - [ ] Remaining six read tools (positions, orders, history, quote, price_history, instrument_details)
 - [ ] Swap token store + audit to Supabase Postgres
 - [ ] Mount the real MCP SDK streamable-HTTP transport + OAuth
-- [ ] CRM "Connect AI Assistant" portal flow (replaces `/dev/connect`)
+- [x] CRM "Connect AI Assistant" portal flow (replaces `/dev/connect`) — `POST /connect/initiate|revoke`, `GET /connect/activity`
 - [ ] Fill the two real adapters when credentials land
 
 ## Adding a tool
