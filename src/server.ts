@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { config } from "./config/env.js";
 import { makeIdentityProvider, makeTradingProvider } from "./providers/factory.js";
 import { AuthGate } from "./auth/gate.js";
+import { connectRouter } from "./routes/connect.js";
 import {
   getAccountSummary, getOpenPositions, getPendingOrders, getTradeHistory,
   getQuote, getPriceHistory, getInstrumentDetails,
@@ -25,6 +26,11 @@ app.use(express.json());
 app.get("/health", (_req, res) => {
   res.json({ ok: true, identity: config.identityProvider, trading: config.tradingProvider });
 });
+
+// CRM "Connect AI Assistant" flow — real scoped-token issuance (replaces the old
+// /dev/connect stub). Mounted separately from /mcp. Tokens are minted here; the
+// identity provider only authenticates the client and confirms ownership/status.
+app.use("/connect", connectRouter({ identity, gate, mcpBaseUrl: config.publicUrl }));
 
 // Pull the opaque token out of the Authorization header. The gate resolves
 // identity from THIS token alone — the AI never supplies a login.
