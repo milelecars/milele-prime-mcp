@@ -10,7 +10,9 @@
     "start": "node dist/server.js",
     "migrate": "tsx src/db/migrate.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "mt5:test": "tsx scripts/mt5-conntest.ts",
+    "mt5:verify": "tsx scripts/mt5-read-verify.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",

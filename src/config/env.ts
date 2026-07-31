@@ -15,5 +15,17 @@ export const config = {
   tradingProvider: env("TRADING_PROVIDER", "mock") as "mock" | "real",
   databaseUrl: env("DATABASE_URL"),
   brokeret: { baseUrl: env("BROKERET_BASE_URL"), apiKey: env("BROKERET_API_KEY") },
-  mt5: { baseUrl: env("MT5_BASE_URL"), login: env("MT5_MANAGER_LOGIN"), password: env("MT5_MANAGER_PASSWORD") },
+  mt5: {
+    baseUrl: env("MT5_BASE_URL"),
+    login: env("MT5_MANAGER_LOGIN"),
+    password: env("MT5_MANAGER_PASSWORD"),
+    // Transport knobs. MT5 WebAPI is a raw socket; "auto" tries plain TCP then
+    // TLS, which is what the live access server needs (it speaks plain TCP).
+    tlsMode: env("MT5_TLS", "auto") as "auto" | "true" | "false",
+    tlsInsecure: env("MT5_TLS_INSECURE", "false") === "true",
+    webapiVersion: env("MT5_WEBAPI_VERSION", "3211"),
+    webapiAgent: env("MT5_WEBAPI_AGENT", "MileleMCP"),
+    cryptMethod: env("MT5_CRYPT_METHOD", "NONE"),
+    timeoutMs: Number(env("MT5_TIMEOUT_MS", "15000")),
+  },
 };

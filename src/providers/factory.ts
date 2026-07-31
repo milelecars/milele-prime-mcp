@@ -17,7 +17,7 @@ export function makeIdentityProvider(): IdentityProvider {
 
 export function makeTradingProvider(): TradingDataProvider {
   if (config.tradingProvider === "real") {
-    return new MT5TradingProvider(config.mt5.baseUrl, config.mt5.login, config.mt5.password);
+    return new MT5TradingProvider(config.mt5);
   }
   return new MockTradingProvider();
 }
