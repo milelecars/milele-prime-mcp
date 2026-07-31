@@ -56,13 +56,13 @@ export interface Quote {
   time: string; // ISO
 }
 
-export interface PriceBar {
-  time: string; // ISO
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-}
+// NOTE: there is deliberately no getPriceHistory / PriceBar here.
+// The MT5 access server's Web API exposes NO chart/bars command — CHART_GET,
+// CHART_REQUEST, BAR_GET, RATE_GET, TICK_HISTORY and ~50 other spellings were
+// all rejected by the live server while every real command answered. Rather
+// than ship an MCP tool that always fails, the capability is absent from the
+// product surface. Re-adding it requires a separate feed (MT5 Gateway/datafeed
+// API or the broker's history service), not a change here.
 
 export interface InstrumentDetails {
   symbol: string;
@@ -70,6 +70,19 @@ export interface InstrumentDetails {
   contractSize: number;
   minVolume: number;
   maxVolume: number;
+}
+
+// Transport diagnostics surfaced on /health so an operator can tell "the broker
+// socket is refused" apart from "the app is down" without reading logs.
+export interface ProviderHealth {
+  /** False when required connection config is missing/unparseable. */
+  configured: boolean;
+  endpoint: string;
+  state: "never_connected" | "connected" | "disconnected" | "error";
+  transport?: string;
+  lastConnectedAt?: string;
+  /** Populated whenever the last dial failed — e.g. ECONNREFUSED, ETIMEDOUT. */
+  lastError?: string;
 }
 
 // ---- WRITE-side types (phase 2) ----
@@ -111,8 +124,16 @@ export interface TradingDataProvider {
   getPendingOrders(login: number): Promise<PendingOrder[]>;
   getTradeHistory(login: number, fromIso: string, toIso: string): Promise<Deal[]>;
   getQuote(symbol: string): Promise<Quote | null>;
-  getPriceHistory(symbol: string, timeframe: string, count: number): Promise<PriceBar[]>;
   getInstrumentDetails(symbol: string): Promise<InstrumentDetails | null>;
+
+  // Optional transport diagnostics for /health. A provider with a live socket
+  // underneath (the MT5 adapter) reports its connection state here; the mock
+  // has no transport and omits it.
+  getHealth?(): ProviderHealth;
+  // Opens the transport ahead of first use. Failure is never fatal — the
+  // server must boot whether or not the broker is reachable.
+  warmUp?(): Promise<void>;
+  close?(): Promise<void>;
 
   // ---- WRITE operations (phase 2). Each is reachable ONLY behind a read_write
   // token + confirmation + idempotency gate; the login is always the gate's. ----

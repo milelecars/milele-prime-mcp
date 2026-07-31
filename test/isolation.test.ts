@@ -5,7 +5,7 @@ import { AuthGate } from "../src/auth/gate.js";
 import { tokenStore } from "../src/auth/tokens.js";
 import {
   getAccountSummary, getOpenPositions, getPendingOrders, getTradeHistory,
-  getQuote, getPriceHistory, getInstrumentDetails, type ToolDeps,
+  getQuote, getInstrumentDetails, type ToolDeps,
 } from "../src/tools/index.js";
 
 const deps: ToolDeps = {
@@ -145,37 +145,9 @@ describe("per-tool isolation", () => {
     if (!r.ok) expect(r.error).toBe("invalid_token");
   });
 
-  it("get_price_history (market data) returns the requested number of bars for a valid token", async () => {
-    const t = await tokenStore.issue("client_A", 50001, "read");
-    const r = await getPriceHistory(deps, t.token, {
-      symbol: "XAUUSD", timeframe: "D1", count: 2,
-    });
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      // Mock has 3 XAUUSD bars; count=2 returns the most recent 2.
-      expect(r.data.length).toBe(2);
-      expect(r.data.map((b) => b.close)).toEqual([2312.4, 2315.5]);
-      expect(r.data[r.data.length - 1].time).toBe("2026-06-22T00:00:00.000Z");
-    }
-  });
-
-  it("get_price_history (market data) rejects a garbage token", async () => {
-    const r = await getPriceHistory(deps, "mp_not_a_real_token", {
-      symbol: "XAUUSD", timeframe: "D1", count: 3,
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toBe("invalid_token");
-  });
-
-  it("get_price_history (market data) rejects a revoked token", async () => {
-    const t = await tokenStore.issue("client_A", 50001, "read");
-    await tokenStore.revoke(t.token);
-    const r = await getPriceHistory(deps, t.token, {
-      symbol: "XAUUSD", timeframe: "D1", count: 3,
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toBe("invalid_token");
-  });
+  // No get_price_history assertions: the tool no longer exists. The MT5 access
+  // server's Web API exposes no chart/bars command, so it was removed from the
+  // product surface rather than shipped as a tool that always fails.
 
   it("get_instrument_details (market data) returns the instrument spec for a valid token", async () => {
     const t = await tokenStore.issue("client_A", 50001, "read");
