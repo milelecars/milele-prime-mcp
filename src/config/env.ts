@@ -1,3 +1,10 @@
+import { existsSync } from "node:fs";
+
+// Load .env for LOCAL runs so `cp .env.example .env && npm run dev` behaves as
+// documented. On Railway there is no .env file — the platform injects real env
+// vars — so this is a no-op there and never overrides what is already set.
+if (existsSync(".env")) process.loadEnvFile(".env");
+
 function env(key: string, fallback = ""): string {
   return process.env[key] ?? fallback;
 }

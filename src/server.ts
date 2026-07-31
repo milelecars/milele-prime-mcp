@@ -8,7 +8,7 @@ import { AuthGate } from "./auth/gate.js";
 import { connectRouter } from "./routes/connect.js";
 import {
   getAccountSummary, getOpenPositions, getPendingOrders, getTradeHistory,
-  getQuote, getPriceHistory, getInstrumentDetails,
+  getQuote, getInstrumentDetails,
   placeMarketOrder, placePendingOrder, modifyPosition, closePosition, cancelOrder,
   placeMarketOrderShape, placePendingOrderShape, modifyPositionShape,
   closePositionShape, cancelOrderShape,
@@ -23,8 +23,19 @@ const deps: ToolDeps = { gate, trading };
 const app = express();
 app.use(express.json());
 
-app.get("/health", (_req, res) => {
-  res.json({ ok: true, identity: config.identityProvider, trading: config.tradingProvider });
+// `ok` reflects THIS service being up, not the broker. A refused MT5 socket
+// must not fail the Railway health check and trigger a restart loop — the
+// server is healthy and serving, the upstream is not. Read `mt5.state` for
+// that. GET /health?probe=1 forces a live dial attempt instead of reporting
+// the last known state, for diagnosing egress/allowlist problems on demand.
+app.get("/health", async (req, res) => {
+  if (req.query.probe === "1" && trading.warmUp) await trading.warmUp();
+  res.json({
+    ok: true,
+    identity: config.identityProvider,
+    trading: config.tradingProvider,
+    ...(trading.getHealth ? { mt5: trading.getHealth() } : {}),
+  });
 });
 
 // CRM "Connect AI Assistant" flow — real scoped-token issuance (replaces the old
@@ -113,18 +124,9 @@ function buildMcpServer(token: string): McpServer {
     async (args) => toContent(await getQuote(deps, token, args)),
   );
 
-  server.registerTool(
-    "get_price_history",
-    {
-      description: "Historical OHLC bars for a symbol/timeframe.",
-      inputSchema: {
-        symbol: z.string().min(1).describe("Instrument symbol, e.g. XAUUSD."),
-        timeframe: z.string().min(1).describe("Bar timeframe, e.g. M1, H1, D1."),
-        count: z.number().int().positive().describe("Number of most-recent bars to return."),
-      },
-    },
-    async (args) => toContent(await getPriceHistory(deps, token, args)),
-  );
+  // No get_price_history tool: the MT5 access server's Web API exposes no
+  // chart/bars command, so there is nothing to serve. Registering it would
+  // advertise a capability that always fails.
 
   server.registerTool(
     "get_instrument_details",
@@ -210,9 +212,26 @@ app.post("/mcp", async (req, res) => {
   }
 });
 
+// Last-resort backstop. Individual async paths handle their own failures, but a
+// single missed rejection anywhere would otherwise terminate the process and
+// crash-loop the Railway deployment. Log it and stay up — a serving process
+// with one failed request beats a restarting one.
+process.on("unhandledRejection", (reason) => {
+  console.error(JSON.stringify({ unhandled_rejection: String(reason) }));
+});
+
 const port = config.port;
 app.listen(port, () => {
   console.log(`milele-mcp listening on :${port} (identity=${config.identityProvider}, trading=${config.tradingProvider})`);
+
+  // Open the broker socket in the background so /health has a real answer
+  // without waiting for the first tool call. Fire-and-forget on purpose: the
+  // provider swallows the failure, so an unreachable MT5 server can never stop
+  // this process from booting.
+  void trading.warmUp?.().then(() => {
+    const h = trading.getHealth?.();
+    if (h) console.log(JSON.stringify({ mt5_boot_state: h }));
+  });
 });
 
 export { app, deps, buildMcpServer };

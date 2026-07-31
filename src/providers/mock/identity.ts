@@ -2,10 +2,21 @@ import type {
   IdentityProvider, AccountOwnership, AccountStatus, ClientIdentity,
 } from "../interfaces/identity.js";
 
+// Owner-testing escape hatch. With IDENTITY_PROVIDER=mock and
+// TRADING_PROVIDER=real, a token resolves to a MOCK login (50001) that does not
+// exist on the real MT5 server, so every read would come back empty. Setting
+// MOCK_OWNER_LOGIN to a real MT5 login repoints client_A at it so live reads
+// can be exercised end to end through the deployed product.
+//
+// Unset by default: the fixtures below are what the isolation suite asserts on,
+// and this must never silently change them in tests or in a normal mock run.
+const ownerOverride = Number(process.env.MOCK_OWNER_LOGIN);
+const CLIENT_A_LOGIN = Number.isFinite(ownerOverride) && ownerOverride > 0 ? ownerOverride : 50001;
+
 // Two clients, distinct logins. This is the fixture the cross-account
 // isolation test relies on: client_A owns 50001, client_B owns 50002.
 const OWNERSHIP: Record<string, AccountOwnership> = {
-  client_A: { clientId: "client_A", logins: [50001] },
+  client_A: { clientId: "client_A", logins: [CLIENT_A_LOGIN] },
   client_B: { clientId: "client_B", logins: [50002] },
   // A client whose account is not yet live, to exercise the status gate.
   client_C: { clientId: "client_C", logins: [50003] },
@@ -22,7 +33,7 @@ const CREDENTIALS: Record<string, string> = {
 };
 
 const STATUS: Record<number, AccountStatus> = {
-  50001: { login: 50001, kyc: "approved", state: "live", baseCurrency: "USD" },
+  [CLIENT_A_LOGIN]: { login: CLIENT_A_LOGIN, kyc: "approved", state: "live", baseCurrency: "USD" },
   50002: { login: 50002, kyc: "approved", state: "live", baseCurrency: "USD" },
   50003: { login: 50003, kyc: "pending", state: "suspended", baseCurrency: "USD" },
 };

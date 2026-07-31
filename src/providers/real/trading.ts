@@ -1,10 +1,10 @@
 import type {
   TradingDataProvider, AccountSummary, Position, PendingOrder, Deal, Quote,
-  PriceBar, InstrumentDetails, OrderSide, PendingOrderType, OrderResult,
-  PositionModification, OrderOpenOptions,
+  InstrumentDetails, OrderSide, PendingOrderType, OrderResult,
+  PositionModification, OrderOpenOptions, ProviderHealth,
 } from "../interfaces/trading.js";
 import {
-  MT5Connection, MT5CommandError, MT5UnsupportedError, RETCODE_NOT_FOUND,
+  MT5Connection, MT5CommandError, RETCODE_NOT_FOUND,
   type MT5ConnectionOptions,
 } from "./mt5/connection.js";
 import { responseJson } from "./mt5/protocol.js";
@@ -96,6 +96,25 @@ export class MT5TradingProvider implements TradingDataProvider {
   /** Lets a long-lived server (and the verify script) shut the socket down cleanly. */
   async close(): Promise<void> {
     this.conn.close();
+  }
+
+  /** Transport state for /health. Cheap: reports the last attempt, never dials. */
+  getHealth(): ProviderHealth {
+    return this.conn.health();
+  }
+
+  /**
+   * Opens the socket ahead of the first tool call so /health has a real answer
+   * shortly after boot. Deliberately non-throwing: an unreachable broker must
+   * never stop the server from starting (that would crash-loop on Railway).
+   * The failure is recorded and surfaces on /health.
+   */
+  async warmUp(): Promise<void> {
+    try {
+      await this.conn.connect();
+    } catch {
+      // Already captured in conn.health().lastError; nothing to do here.
+    }
   }
 
   // --------------------------------------------------------------- read methods
@@ -204,26 +223,10 @@ export class MT5TradingProvider implements TradingDataProvider {
     return null;
   }
 
-  /**
-   * NOT AVAILABLE on this access server.
-   *
-   * The MT5 Web API surface here exposes no OHLC/bars command: CHART_GET,
-   * CHART_REQUEST, BAR_GET, RATE_GET, TICK_HISTORY and ~50 other candidate
-   * spellings were all rejected by the live server, while every real command
-   * (SYMBOL_GET, TICK_LAST, DEAL_GET_PAGE, ...) answered. Unknown commands drop
-   * the socket, which makes that a reliable negative rather than a guess.
-   *
-   * This throws instead of returning [] on purpose: an empty array would read
-   * as "this symbol has no history", which is false and would quietly corrupt
-   * anything downstream that charts or backtests on it.
-   */
-  async getPriceHistory(symbol: string, timeframe: string, _count: number): Promise<PriceBar[]> {
-    throw new MT5UnsupportedError(
-      `getPriceHistory(${symbol}, ${timeframe}) is not available: this MT5 access server's Web API ` +
-      `exposes no chart/bars command. Price history needs a separate feed — the MT5 Gateway/datafeed ` +
-      `API, or the broker's own history service. See scripts/mt5-read-verify.ts for the command sweep.`,
-    );
-  }
+  // No getPriceHistory: this access server's Web API exposes no chart/bars
+  // command, so the capability is absent from the interface and from the MCP
+  // surface rather than present and always failing. See the note in
+  // src/providers/interfaces/trading.ts.
 
   async getInstrumentDetails(symbol: string): Promise<InstrumentDetails | null> {
     const res = await this.tryRequest("SYMBOL_GET", { SYMBOL: symbol });

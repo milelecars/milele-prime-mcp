@@ -3,7 +3,7 @@
  *
  * Run: npm run mt5:verify
  *
- * Calls all seven read methods through MT5TradingProvider — the same code path
+ * Calls all six read methods through MT5TradingProvider — the same code path
  * the MCP tools use — and prints both the mapped result and the raw MT5 payload
  * so each field can be compared against the MT5 Administrator terminal.
  *
@@ -13,7 +13,7 @@
 
 import { existsSync } from "node:fs";
 import { MT5TradingProvider } from "../src/providers/real/trading.js";
-import { MT5Connection, MT5UnsupportedError } from "../src/providers/real/mt5/connection.js";
+import { MT5Connection } from "../src/providers/real/mt5/connection.js";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -47,7 +47,7 @@ let failed = 0;
 function header(n: number, title: string, detail: string) {
   console.log("");
   console.log("=".repeat(78));
-  console.log(`[${n}/7] ${title}`);
+  console.log(`[${n}/6] ${title}`);
   console.log(`      ${detail}`);
   console.log("=".repeat(78));
 }
@@ -67,11 +67,10 @@ async function check(n: number, title: string, detail: string, run: () => Promis
     console.log(`  -> OK`);
     passed++;
   } catch (e) {
-    const unsupported = e instanceof MT5UnsupportedError;
-    console.log(`${unsupported ? "UNSUPPORTED BY SERVER" : "ERROR"}:`);
+    console.log("ERROR:");
     console.log(`  ${e instanceof Error ? e.message : String(e)}`);
     console.log("");
-    console.log(`  -> ${unsupported ? "NOT AVAILABLE (see note at end)" : "FAILED"}`);
+    console.log("  -> FAILED");
     failed++;
   }
 }
@@ -122,10 +121,7 @@ await check(5, "getQuote", `${SYMBOL}  ->  TICK_LAST (fallback TICK_STAT)`,
   () => provider.getQuote(SYMBOL),
   () => dump("TICK_LAST", { SYMBOL }));
 
-await check(6, "getPriceHistory", `${SYMBOL} D1 x5  ->  no chart command on this server`,
-  () => provider.getPriceHistory(SYMBOL, "D1", 5));
-
-await check(7, "getInstrumentDetails", `${SYMBOL}  ->  SYMBOL_GET`,
+await check(6, "getInstrumentDetails", `${SYMBOL}  ->  SYMBOL_GET`,
   () => provider.getInstrumentDetails(SYMBOL),
   async () => {
     const res = await raw.request("SYMBOL_GET", { SYMBOL });
@@ -139,19 +135,16 @@ await check(7, "getInstrumentDetails", `${SYMBOL}  ->  SYMBOL_GET`,
 
 console.log("");
 console.log("################################################################");
-console.log(`#  ${passed}/7 read methods returned live data, ${failed} did not`);
+console.log(`#  ${passed}/6 read methods returned live data, ${failed} did not`);
 console.log("################################################################");
-
-if (failed > 0) {
-  console.log("");
-  console.log("NOTE on getPriceHistory: this access server's Web API exposes no OHLC/bars");
-  console.log("command. CHART_GET, CHART_REQUEST, BAR_GET, RATE_GET, TICK_HISTORY and ~50");
-  console.log("other spellings were all rejected, while every real command answered — an");
-  console.log("unknown command drops the socket, which makes that a reliable negative.");
-  console.log("Price history needs a separate feed (MT5 Gateway/datafeed API or the");
-  console.log("broker's history service). The method throws rather than returning [] so it");
-  console.log("can never be mistaken for 'this symbol has no history'.");
-}
+console.log("");
+console.log("NOTE: there is no 7th method. Price history was removed from the product");
+console.log("surface because this access server's Web API exposes no OHLC/bars command —");
+console.log("CHART_GET, CHART_REQUEST, BAR_GET, RATE_GET, TICK_HISTORY and ~50 other");
+console.log("spellings were all rejected while every real command answered (an unknown");
+console.log("command drops the socket, which makes that a reliable negative). Restoring");
+console.log("it needs a separate feed: the MT5 Gateway/datafeed API or the broker's own");
+console.log("history service.");
 
 await provider.close();
 raw.close();

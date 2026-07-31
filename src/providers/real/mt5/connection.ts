@@ -35,6 +35,7 @@ import {
   formatBody, formatHeader, parseResponse, hashPasswordRand,
   type MT5Response,
 } from "./protocol.js";
+import type { ProviderHealth } from "../../interfaces/trading.js";
 
 export type TlsMode = "auto" | "true" | "false";
 export type Transport = "plain-tcp" | "tls";
@@ -79,18 +80,6 @@ export class MT5TransportError extends Error {
   }
 }
 
-/**
- * The access server's Web API exposes no command for what was asked. Distinct
- * from a failure: retrying will never help, and the caller should surface it as
- * a capability gap rather than an outage.
- */
-export class MT5UnsupportedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "MT5UnsupportedError";
-  }
-}
-
 /** RETCODE 13 — the server looked and found nothing. Maps to `null`, not an error. */
 export const RETCODE_NOT_FOUND = 13;
 
@@ -121,6 +110,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export class MT5Connection {
   private readonly host: string;
   private readonly port: number;
+  /**
+   * Deferred config failure (missing/unparseable MT5_BASE_URL). Held rather
+   * than thrown so that constructing the provider — which happens at import
+   * time in server.ts — can never take the whole process down. It surfaces on
+   * /health and on the first request instead.
+   */
+  private readonly configError: Error | null = null;
+  private lastError: string | null = null;
+  private lastConnectedAt: string | null = null;
   private readonly opts: Required<Omit<MT5ConnectionOptions, "onEvent" | "baseUrl" | "login" | "password">>;
   private readonly onEvent: (event: string, detail: string) => void;
 
@@ -141,7 +139,16 @@ export class MT5Connection {
   private transport: Transport | null = null;
 
   constructor(private readonly cfg: MT5ConnectionOptions) {
-    const { host, port } = parseEndpoint(cfg.baseUrl);
+    let host = "";
+    let port = 0;
+    try {
+      ({ host, port } = parseEndpoint(cfg.baseUrl));
+      if (!cfg.login || !cfg.password) {
+        throw new Error("MT5_MANAGER_LOGIN and MT5_MANAGER_PASSWORD must both be set");
+      }
+    } catch (e) {
+      this.configError = e instanceof Error ? e : new Error(String(e));
+    }
     this.host = host;
     this.port = port;
     this.opts = {
@@ -157,9 +164,34 @@ export class MT5Connection {
     this.onEvent = cfg.onEvent ?? (() => {});
   }
 
-  get endpoint(): string { return `${this.host}:${this.port}`; }
+  get endpoint(): string { return this.configError ? "(unconfigured)" : `${this.host}:${this.port}`; }
   get activeTransport(): Transport | null { return this.transport; }
   get isReady(): boolean { return this.ready; }
+
+  /**
+   * A snapshot for /health. Never dials — it reports what the last real attempt
+   * observed, so a health check stays cheap and cannot hang on a dead broker.
+   */
+  health(): ProviderHealth {
+    // Order matters. A socket the server dropped while idle leaves no lastError,
+    // so "have we ever connected?" has to be what separates disconnected from
+    // never_connected — otherwise a healthy-but-idle link reads as never up.
+    const state: ProviderHealth["state"] =
+      this.configError ? "error" :
+      this.ready ? "connected" :
+      this.lastConnectedAt ? "disconnected" :
+      this.lastError ? "error" :
+      "never_connected";
+
+    return {
+      configured: this.configError === null,
+      endpoint: this.endpoint,
+      state,
+      ...(this.transport ? { transport: this.transport } : {}),
+      ...(this.lastConnectedAt ? { lastConnectedAt: this.lastConnectedAt } : {}),
+      ...(this.configError ? { lastError: this.configError.message } : this.lastError ? { lastError: this.lastError } : {}),
+    };
+  }
 
   // ------------------------------------------------------------ public surface
 
@@ -229,6 +261,7 @@ export class MT5Connection {
   // ------------------------------------------------------------- connect + auth
 
   private async ensureConnected(): Promise<void> {
+    if (this.configError) throw new MT5TransportError(`MT5 connection is not configured: ${this.configError.message}`);
     if (this.closed) throw new MT5TransportError("connection has been closed");
     if (this.ready) return;
     if (this.dialing) return this.dialing;
@@ -245,6 +278,8 @@ export class MT5Connection {
       try {
         await this.dialOnce();
         this.ready = true;
+        this.lastError = null;
+        this.lastConnectedAt = new Date().toISOString();
         this.lastActivityMs = Date.now();
         this.startHealthCheck();
         this.onEvent("connected", `authenticated as ${this.cfg.login} over ${this.transport} to ${this.endpoint}`);
@@ -260,10 +295,27 @@ export class MT5Connection {
       }
     }
 
-    throw new MT5TransportError(
-      `could not establish an authenticated MT5 session to ${this.endpoint} after ${attempts} attempts: ${describe(lastError)}`,
-      lastError,
-    );
+    // A refused, timed-out or blackholed socket from a cloud host is almost
+    // always egress or an IP allowlist on the broker side, not a bug. Say so in
+    // the error, since this is what an operator reads off /health.
+    //
+    // An allowlist that DROPS packets (the common case) never produces
+    // ECONNREFUSED — it looks like a silent timeout — so the message is matched
+    // too, not just the errno.
+    const code = (lastError as NodeJS.ErrnoException | null)?.code ?? "";
+    const text = lastError instanceof Error ? lastError.message : String(lastError ?? "");
+    const looksLikeReachability =
+      ["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "ENOTFOUND", "ECONNRESET"].includes(code) ||
+      /timeout|timed out/i.test(text);
+    const hint = looksLikeReachability
+      ? ` — the MT5 access server refused, dropped or ignored the TCP connection. Check outbound ` +
+        `egress from this host, and if the access server enforces an IP allowlist, this host's ` +
+        `egress IP must be whitelisted.`
+      : "";
+    const message = `could not establish an authenticated MT5 session to ${this.endpoint} ` +
+      `after ${attempts} attempts: ${describe(lastError)}${hint}`;
+    this.lastError = message;
+    throw new MT5TransportError(message, lastError);
   }
 
   /** One full dial: transport, then the challenge-response handshake. */

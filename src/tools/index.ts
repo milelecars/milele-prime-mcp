@@ -171,20 +171,9 @@ export function getQuote(deps: ToolDeps, token: string, args: unknown) {
   );
 }
 
-// ---- Tool: get_price_history ----
-// Market data: symbol/timeframe/count come from the caller; the login does not.
-export const getPriceHistoryInput = z.object({
-  symbol: z.string().min(1),
-  timeframe: z.string().min(1),
-  count: z.number().int().positive(),
-});
-
-export function getPriceHistory(deps: ToolDeps, token: string, args: unknown) {
-  const parsed = getPriceHistoryInput.parse(args);
-  return runTool(deps, token, "get_price_history", parsed, () =>
-    deps.trading.getPriceHistory(parsed.symbol, parsed.timeframe, parsed.count),
-  );
-}
+// There is no get_price_history tool: the MT5 access server's Web API exposes
+// no chart/bars command, so the capability does not exist to expose. See the
+// note in src/providers/interfaces/trading.ts.
 
 // ---- Tool: get_instrument_details ----
 // Market data: the symbol comes from the caller; no account identifier ever does.

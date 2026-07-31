@@ -1,4 +1,4 @@
-import { Router, type Request } from "express";
+import { Router, type Request, type Response } from "express";
 import { ConnectService, type ConnectDeps } from "../auth/connect.js";
 import { RateLimiter } from "../middleware/ratelimit.js";
 
@@ -8,6 +8,21 @@ import { RateLimiter } from "../middleware/ratelimit.js";
 
 function bearer(req: Request): string {
   return (req.headers.authorization ?? "").replace(/^Bearer /, "");
+}
+
+/**
+ * Express 4 does NOT catch a rejected promise from an async handler: it becomes
+ * an unhandled rejection, which Node terminates the process over. A transient
+ * Postgres failure during token issuance would therefore kill the server and,
+ * on Railway, crash-loop it. Every async route goes through this instead.
+ */
+function asyncRoute(fn: (req: Request, res: Response) => Promise<unknown>) {
+  return (req: Request, res: Response) => {
+    void fn(req, res).catch((err) => {
+      console.error(JSON.stringify({ route_error: String(err), path: req.path }));
+      if (!res.headersSent) res.status(500).json({ error: "internal_error" });
+    });
+  };
 }
 
 export function connectRouter(deps: ConnectDeps): Router {
@@ -21,7 +36,7 @@ export function connectRouter(deps: ConnectDeps): Router {
   // POST /connect/initiate — credential check + ownership + status, then mint.
   // NOTE: req.body.login (if a caller sends one) is IGNORED — the service
   // resolves the login from the ownership record only.
-  router.post("/initiate", async (req, res) => {
+  router.post("/initiate", asyncRoute(async (req, res) => {
     const key = req.ip ?? "unknown";
     if (!initiateLimiter.check(key)) {
       return res.status(429).json({ error: "rate_limited" });
@@ -34,23 +49,23 @@ export function connectRouter(deps: ConnectDeps): Router {
     });
     if (result.ok) return res.status(result.status).json(result.data);
     return res.status(result.status).json({ error: result.error });
-  });
+  }));
 
   // POST /connect/revoke — instant revocation. Accepts { token } (or client+token;
   // only the token is needed to revoke).
-  router.post("/revoke", async (req, res) => {
+  router.post("/revoke", asyncRoute(async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const result = await service.revoke({ token: body.token });
     if (result.ok) return res.status(result.status).json(result.data);
     return res.status(result.status).json({ error: result.error });
-  });
+  }));
 
   // GET /connect/activity — the caller's own audit trail, authn'd by bearer token.
-  router.get("/activity", async (req, res) => {
+  router.get("/activity", asyncRoute(async (req, res) => {
     const result = await service.activity(bearer(req));
     if (result.ok) return res.status(result.status).json(result.data);
     return res.status(result.status).json({ error: result.error });
-  });
+  }));
 
   return router;
 }

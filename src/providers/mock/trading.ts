@@ -1,6 +1,6 @@
 import type {
   TradingDataProvider, AccountSummary, Position, PendingOrder, Deal, Quote,
-  PriceBar, InstrumentDetails, OrderSide, PendingOrderType, OrderResult,
+  InstrumentDetails, OrderSide, PendingOrderType, OrderResult,
   PositionModification, OrderOpenOptions,
 } from "../interfaces/trading.js";
 
@@ -31,25 +31,7 @@ const QUOTES: Record<string, Quote> = {
 
 // Market data is NOT account-scoped — it is keyed by symbol, identical for every
 // caller. The login still flows through the gate (every call is authenticated),
-// it just doesn't select which bars/instrument come back.
-const PRICE_BARS: Record<string, PriceBar[]> = {
-  XAUUSD: [
-    { time: "2026-06-20T00:00:00.000Z", open: 2308.0, high: 2317.5, low: 2305.2, close: 2315.0 },
-    { time: "2026-06-21T00:00:00.000Z", open: 2315.0, high: 2320.1, low: 2311.8, close: 2312.4 },
-    { time: "2026-06-22T00:00:00.000Z", open: 2312.4, high: 2318.9, low: 2310.0, close: 2315.5 },
-  ],
-  EURUSD: [
-    { time: "2026-06-20T00:00:00.000Z", open: 1.0840, high: 1.0861, low: 1.0832, close: 1.0855 },
-    { time: "2026-06-21T00:00:00.000Z", open: 1.0855, high: 1.0868, low: 1.0848, close: 1.0852 },
-    { time: "2026-06-22T00:00:00.000Z", open: 1.0852, high: 1.0859, low: 1.0845, close: 1.0853 },
-  ],
-  US30: [
-    { time: "2026-06-20T00:00:00.000Z", open: 37950, high: 38120, low: 37900, close: 38010 },
-    { time: "2026-06-21T00:00:00.000Z", open: 38010, high: 38150, low: 37980, close: 38090 },
-    { time: "2026-06-22T00:00:00.000Z", open: 38090, high: 38200, low: 38000, close: 38012 },
-  ],
-};
-
+// it just doesn't select which instrument comes back.
 const INSTRUMENTS: Record<string, InstrumentDetails> = {
   XAUUSD: { symbol: "XAUUSD", digits: 2, contractSize: 100,    minVolume: 0.01, maxVolume: 50 },
   EURUSD: { symbol: "EURUSD", digits: 5, contractSize: 100000, minVolume: 0.01, maxVolume: 100 },
@@ -69,10 +51,6 @@ export class MockTradingProvider implements TradingDataProvider {
     return [];
   }
   async getQuote(symbol: string) { return QUOTES[symbol.toUpperCase()] ?? null; }
-  async getPriceHistory(symbol: string, _timeframe: string, count: number): Promise<PriceBar[]> {
-    const bars = PRICE_BARS[symbol.toUpperCase()] ?? [];
-    return count > 0 ? bars.slice(-count) : bars;
-  }
   async getInstrumentDetails(symbol: string) { return INSTRUMENTS[symbol.toUpperCase()] ?? null; }
 
   // ---- WRITE operations: mutate the in-memory book and return a realistic
